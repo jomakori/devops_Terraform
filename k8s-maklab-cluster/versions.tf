@@ -48,9 +48,6 @@ provider "doppler" {
   doppler_token = var.DOPPLER_TOKEN
 }
 provider "github" {
-  # Classic PAT with admin:repo_hook — the Actions automatic token cannot
-  # manage repo webhooks (403 "not accessible by integration"). Set via
-  # TF_VAR_GITHUB_TOKEN from Doppler.
   owner = "jomakori"
   token = var.GITHUB_TOKEN
 }

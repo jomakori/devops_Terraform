@@ -1,11 +1,4 @@
-# Terraform for the k3d maklab cluster (k8s-maklab-cluster/).
-#
-# Run from the Mac (ssh lab). The host-side resources — OrbStack memory/swap,
-# the OrbStack watchdog LaunchAgent, the k3s addon skips — only take effect
-# where orb/docker/launchctl exist; on a CI runner they no-op by design.
-#
-# Secrets come from Doppler: project `devops`, config `ci` (TF_VAR_* + the
-# Cloudflare/Doppler tokens). Nothing else is needed on the shell.
+# Terraform wrapper for k8s-maklab-cluster — run from the Mac via Doppler
 
 DOPPLER_RUN := doppler run --project devops --config ci --
 

@@ -19,15 +19,14 @@ Run from the Mac (`ssh lab`) — `make` wraps every command in
 
 | File | Contents |
 | --- | --- |
-| `1-host.tf` | Mac-side: OrbStack VM memory/swap, OrbStack watchdog LaunchAgent, k3s addon skips (CoreDNS, Traefik) |
-| `2-k8s.tf` | CoreDNS ConfigMap, HPA, Deployment, PDB |
-| `3-eso.tf` | External Secrets operator + the Doppler `ClusterSecretStore` |
-| `4-managed_services.tf` | managed-service namespaces/secrets plumbing |
-| `5-gitops.tf` | Argo CD app-of-apps (`argocd_app-of-apps/`) |
-| `6-tailscale.tf` | Tailscale operator + ACL wiring |
-| `k3d-cluster.yaml` | k3d cluster definition used out of band |
-| `scripts/` | `orbstack-watchdog.sh` + its LaunchAgent plist |
-| `helm/` | Argo CD values rendered into the cluster |
+| `1-k8s.tf` | Host bootstrap (OrbStack VM memory/swap, k3s addon skips, watchdog) + CoreDNS ConfigMap/HPA/Deployment/PDB |
+| `2-eso.tf` | External Secrets operator + the Doppler `ClusterSecretStore` |
+| `3-managed-services.tf` | Argo CD install + app-of-apps + GitHub webhook |
+| `4-tailscale.tf` | Tailscale operator + Doppler secrets |
+| `assets/k3d-cluster.yaml` | k3d cluster definition used out of band |
+| `assets/helm/` | Argo CD Helm values |
+| `assets/scripts/` | `orbstack-watchdog.sh` + its LaunchAgent plist + README |
+| `assets/argocd/` | Argo CD app-of-apps manifests (`apps.yml`, `services.yml`) |
 
 <!-- BEGINNING OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
 <!-- END OF PRE-COMMIT-TERRAFORM DOCS HOOK -->

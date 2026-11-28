@@ -1,0 +1,32 @@
+# k3d bootstrap for the maklab cluster
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: maklab-cluster
+servers: 1
+agents: 3
+image: ghcr.io/jomakori/k3s-iscsi:v1.35.1-k3s1
+ports:
+  - port: 6443:6443
+    nodeFilters:
+      - loadbalancer
+options:
+  k3s:
+    extraArgs:
+      # k3s flags
+      - arg: --prefer-bundled-bin
+        nodeFilters:
+          - server:*
+          - agent:*
+      - arg: --node-label=intent=apps
+        nodeFilters:
+          - agent:*
+      - arg: --tls-san=jmak-lab.tail2354a3.ts.net
+        nodeFilters:
+          - server:*
+      - arg: --disable=metrics-server
+        nodeFilters:
+          - server:*
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true

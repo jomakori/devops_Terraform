@@ -1,8 +1,4 @@
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ Cluster variables                                                        │
-  └──────────────────────────────────────────────────────────────────────────┘
- */
+# Cluster variables
 variable "cluster_config" {
   description = "Cluster-wide configuration for the k3s/k3d cluster"
   type        = map(string)
@@ -34,18 +30,12 @@ variable "orbstack_swapfile_mib" {
   default     = 32768
 }
 
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ Doppler-passed variables                                                 │
-  └──────────────────────────────────────────────────────────────────────────┘
- */
+# Doppler-passed variables
 variable "DOPPLER_TOKEN" {
   description = "Used by TF provider to create service account + machine token for ESO."
   type        = string
   sensitive   = true
 }
-
-
 
 variable "tunnel_config" {
   description = "Cloudflare tunnel configuration"
@@ -57,24 +47,13 @@ variable "tunnel_config" {
   }
 }
 
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ Cloudflare Zero Trust (account IdP + Istio JWT validation)              │
-  └──────────────────────────────────────────────────────────────────────────┘
-*/
-
-
+# Cloudflare Zero Trust
 variable "ACCESS_TEAM_DOMAIN" {
   description = "Cloudflare Zero Trust team domain. Set via TF_VAR_ACCESS_TEAM_DOMAIN from Doppler."
   type        = string
 }
 
-
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ GitOps Variables                                                         │
-  └──────────────────────────────────────────────────────────────────────────┘
- */
+# GitOps variables
 variable "gitops_config" {
   description = "GitOps configuration passed to ArgoCD App-of-Apps Helm values"
   type        = map(string)
@@ -91,24 +70,14 @@ variable "gitops_config" {
   }
 }
 
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ Tailscale Variables                                                      │
-  └──────────────────────────────────────────────────────────────────────────┘
- */
+# Tailscale variables
 variable "TAILSCALE_API_KEY" {
   description = "Tailscale API key (api_key:write scope) — creates/manages the operator OAuth client. Set via TF_VAR_TAILSCALE_API_KEY from Doppler."
   type        = string
   sensitive   = true
 }
 
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ R2 Backup Variables (StackGres pg-main)                                  │
-  └──────────────────────────────────────────────────────────────────────────┘
- */
-
-
+# GitHub variables
 variable "GITHUB_TOKEN" {
   description = "Classic PAT with admin:repo_hook — the Actions automatic token cannot manage repo webhooks (403 'not accessible by integration'). Set via TF_VAR_GITHUB_TOKEN from Doppler."
   type        = string
