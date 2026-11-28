@@ -177,6 +177,29 @@ resource "terraform_data" "k3s_skip_bundled_coredns" {
   }
 }
 
+## Remove the k3s-bundled Traefik ingress controller (Mac-only; no-op on CI)
+##
+## Traefik was never a Terraform resource -- it ships as a bundled k3s addon, so a
+## server restart re-created it from /var/lib/rancher/k3s/server/manifests/traefik.yaml
+## and re-applied the HelmChart CR even after the controller was deleted by hand.
+## Ingress is istio (VirtualServices behind the Cloudflare tunnel); there is no
+## IngressClass or Ingress that needs Traefik.
+resource "terraform_data" "k3s_disable_bundled_traefik" {
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      node="k3d-maklab-cluster-server-0"
+      if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$node" >/dev/null 2>&1; then
+        echo "$node not reachable via docker — Skipping traefik addon removal (expected on CI runners)"
+        exit 0
+      fi
+      docker exec "$node" rm -f /var/lib/rancher/k3s/server/manifests/traefik.yaml
+      docker exec "$node" touch /var/lib/rancher/k3s/server/manifests/traefik.yaml.skip
+      echo "k3s bundled traefik addon disabled on $node"
+    EOT
+  }
+}
+
 ## Auto-scale CoreDNS based on load
 resource "kubectl_manifest" "coredns_hpa" {
   yaml_body = <<YAML
