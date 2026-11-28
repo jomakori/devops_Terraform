@@ -1,0 +1,160 @@
+# Global
+global:
+    podAntiAffinity: hard
+
+# Application Controller
+controller:
+  replicas: 2
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      memory: "2Gi"
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+# ConfigMap
+configs:
+  params:
+    server.insecure: true
+  cm:
+    create: true
+    exec.enabled: true
+    helm.timeout: 300
+    resource.customizations.health.external-secrets.io_ExternalSecret: |
+      hs = {}
+      if obj.status ~= nil then
+        for _, condition in ipairs(obj.status.conditions or {}) do
+          if condition.type == "Ready" then
+            if condition.status == "True" then
+              hs.status = "Healthy"
+              hs.message = condition.message
+            else
+              hs.status = "Degraded"
+              hs.message = condition.message
+            end
+          end
+        end
+      end
+      if hs.status == nil then
+        hs.status = "Progressing"
+        hs.message = "Waiting for ExternalSecret to sync"
+      end
+      return hs
+    resource.customizations.health.batch_CronJob: |
+      hs = {}
+      if obj.spec ~= nil and obj.spec.suspend == true then
+        hs.status = "Suspended"
+        hs.message = "CronJob is suspended"
+        return hs
+      end
+      if obj.status == nil or obj.status.lastScheduleTime == nil then
+        hs.status = "Healthy"
+        hs.message = "CronJob has not been scheduled yet"
+        return hs
+      end
+      if obj.status.lastSuccessfulTime == nil or obj.status.lastSuccessfulTime < obj.status.lastScheduleTime then
+        hs.status = "Healthy"
+        hs.message = "Last scheduled run did not succeed — check Job logs (drift?)"
+        return hs
+      end
+      hs.status = "Healthy"
+      hs.message = "CronJob completed its last scheduled run successfully"
+      return hs
+
+# API Server
+server:
+  replicas: 2
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      memory: "384Mi"
+  pdb:
+    enabled: true
+    minAvailable: 1
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 70
+  ingressGrpc:
+    enabled: false
+  ingress:
+    enabled: false
+  service:
+    labels:
+      app: argocd-server
+    type: NodePort
+
+# Repo Server
+repoServer:
+  replicas: 2
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "512Mi"
+    limits:
+      memory: "768Mi"
+  pdb:
+    enabled: true
+    minAvailable: 1
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 70
+
+# ApplicationSet Controller
+applicationSet:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "192Mi"
+    limits:
+      memory: "256Mi"
+
+# Redis
+redis:
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "64Mi"
+    limits:
+      memory: "256Mi"
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+# Dex Server
+dex:
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      memory: "256Mi"
+
+# Notifications Controller
+notifications:
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      memory: "192Mi"

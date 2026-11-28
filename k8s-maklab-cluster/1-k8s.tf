@@ -1,43 +1,5 @@
-/*
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │ k3d Cluster — 1 server + 3 agents on OrbStack (arm64)                    │
-  │ Provider: SneakyBugs/k3d v1.0.1                                          │
-  │ Image: ghcr.io/jomakori/k3s-iscsi (custom k3s + open-iscsi, prebuilt)    │
-  └──────────────────────────────────────────────────────────────────────────┘
- */
-# k3d_cluster.maklab_cluster — DISABLED 2026-08-20. The SneakyBugs/k3d provider
-# requires the `k3d` CLI on PATH and shells out to it on refresh; CI runners
-# lack it and cannot see the Mac's OrbStack docker anyway (cluster is created
-# out-of-band on the Mac). State entry handled by removed.tf. If you need TF to
-# manage the cluster, run terraform locally on the Mac (k3d present there).
-resource "null_resource" "k3d_cluster_managed_out_of_band" {
-  triggers = {
-    note = "k3d cluster jmak-lab is bootstrapped on the Mac (k3d create --image ghcr.io/jomakori/k3s-iscsi); not managed from CI"
-  }
-}
-
-# OrbStack VM memory — the host the k3d cluster runs on. The 4 k3d node
-# containers advertise the VM's full RAM as allocatable (each ~16GB), so the
-# scheduler sees 64GB of claims over a 16GB VM and over-commits it ~2:1 — the
-# root cause of the recurring CoreDNS OOM cascade (Committed_AS 27.9GB vs
-# CommitLimit 25.7GB, MemFree ~137MB at 01:53Z flares).
-#
-# Enforced via orb config set, which lives on the Mac — the local-exec guard
-# makes this a no-op on CI runners (no `orb` binary there), and takes effect
-# only when applied from the Mac (the cluster's home). Takes effect on the next
-# OrbStack restart; raising it does NOT restart OrbStack by itself.
-#
-# Also provisions a disk-backed swapfile inside the VM so the cluster can
-# commit past RAM before OOM (zram alone is RAM-backed compression, not
-# capacity). Idempotent: skips if the swapfile already exists. OrbStack boots
-# do NOT auto-swapon fstab entries, so a oneshot systemd service
-# (swapfile-swapon.service) guarantees re-activation on every restart.
+# OrbStack VM sizing
 resource "terraform_data" "orbstack_vm_memory" {
-  # triggers_replace (NOT input): terraform_data provisioners only run on
-  # resource creation. `input` treats value changes as an in-place update and
-  # silently skips the local-exec — the swapfile/memory would drift. Any value
-  # change here = replacement = provisioner re-runs. (An ephemeral object can
-  # hold both, but keeping the trigger block single-purpose avoids surprises.)
   triggers_replace = {
     memory_mib   = var.orbstack_memory_mib
     swapfile_mib = var.orbstack_swapfile_mib
@@ -86,10 +48,7 @@ resource "terraform_data" "orbstack_vm_memory" {
         fi
         $SUDO grep -q "^/swapfile" /etc/fstab || echo "/swapfile none swap sw 0 0" | $SUDO tee -a /etc/fstab >/dev/null
 
-        # OrbStack boots do NOT auto-swapon fstab entries (swap unit type
-        # unsupported in its systemd). Install a oneshot service so the
-        # swapfile survives every restart. Idempotent.
-        $SUDO tee /etc/systemd/system/swapfile-swapon.service >/dev/null <<'\''UNIT'\''
+        $SUDO tee /etc/systemd/system/swapfile-swapon.service >/dev/null <<'UNIT'
 [Unit]
 Description=Enable OrbStack VM disk-backed swapfile (/swapfile)
 After=local-fs.target
@@ -114,9 +73,63 @@ UNIT
   }
 }
 
-# CoreDNS settings
+# k3s addon skips
+resource "terraform_data" "k3s_skip_bundled_coredns" {
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      node="k3d-maklab-cluster-server-0"
+      if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$node" >/dev/null 2>&1; then
+        echo "$node not reachable via docker — Skipping k3s coredns.yaml.skip (expected on CI runners)"
+        exit 0
+      fi
+      docker exec "$node" touch /var/lib/rancher/k3s/server/manifests/coredns.yaml.skip
+      echo "k3s bundled coredns manifest disabled on $node"
+    EOT
+  }
+}
 
-## cache cluster.local, resource bounds, node-spread, HPA, and PDB for reliable DNS
+resource "terraform_data" "k3s_disable_bundled_traefik" {
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      node="k3d-maklab-cluster-server-0"
+      if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$node" >/dev/null 2>&1; then
+        echo "$node not reachable via docker — Skipping traefik addon removal (expected on CI runners)"
+        exit 0
+      fi
+      docker exec "$node" rm -f /var/lib/rancher/k3s/server/manifests/traefik.yaml
+      docker exec "$node" touch /var/lib/rancher/k3s/server/manifests/traefik.yaml.skip
+      echo "k3s bundled traefik addon disabled on $node"
+    EOT
+  }
+}
+
+# OrbStack watchdog
+resource "terraform_data" "orbstack_watchdog" {
+  triggers_replace = {
+    script_sha256 = filesha256("${path.module}/assets/scripts/orbstack-watchdog.sh")
+    plist_sha256  = filesha256("${path.module}/assets/scripts/net.maklab.orbstack-watchdog.plist")
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      if ! command -v launchctl >/dev/null 2>&1; then
+        echo "no launchctl — skipping OrbStack watchdog install (expected on CI runners)"
+        exit 0
+      fi
+      mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
+      install -m 755 "${path.module}/assets/scripts/orbstack-watchdog.sh" "$HOME/.local/bin/orbstack-watchdog.sh"
+      cp "${path.module}/assets/scripts/net.maklab.orbstack-watchdog.plist" "$HOME/Library/LaunchAgents/"
+      launchctl bootout "gui/$(id -u)/net.maklab.orbstack-watchdog" 2>/dev/null || true
+      launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/net.maklab.orbstack-watchdog.plist"
+      echo "OrbStack watchdog installed and loaded"
+    EOT
+  }
+}
+
+# CoreDNS
 resource "kubectl_manifest" "coredns_config" {
   yaml_body = <<YAML
 apiVersion: v1
@@ -138,7 +151,6 @@ data:
            fallthrough in-addr.arpa ip6.arpa
            ttl 30
         }
-        # k3s host entries (host.k3d.internal) from the NodeHosts key
         hosts /etc/coredns/NodeHosts {
            ttl 60
            reload 15s
@@ -146,7 +158,6 @@ data:
         }
         prometheus :9153
         import /etc/coredns/custom/*.override
-        # OrbStack DNS never answers the default ". NS" probe; check a real zone
         forward . /etc/resolv.conf {
            max_concurrent 1000
            health_check 5s domain google.com
@@ -161,46 +172,6 @@ YAML
 
 }
 
-## Stop k3s reverting the Corefile on restart (Mac-only; no-op on CI)
-resource "terraform_data" "k3s_skip_bundled_coredns" {
-  provisioner "local-exec" {
-    command = <<-EOT
-      set -e
-      node="k3d-maklab-cluster-server-0"
-      if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$node" >/dev/null 2>&1; then
-        echo "$node not reachable via docker — Skipping k3s coredns.yaml.skip (expected on CI runners)"
-        exit 0
-      fi
-      docker exec "$node" touch /var/lib/rancher/k3s/server/manifests/coredns.yaml.skip
-      echo "k3s bundled coredns manifest disabled on $node"
-    EOT
-  }
-}
-
-## Remove the k3s-bundled Traefik ingress controller (Mac-only; no-op on CI)
-##
-## Traefik was never a Terraform resource -- it ships as a bundled k3s addon, so a
-## server restart re-created it from /var/lib/rancher/k3s/server/manifests/traefik.yaml
-## and re-applied the HelmChart CR even after the controller was deleted by hand.
-## Ingress is istio (VirtualServices behind the Cloudflare tunnel); there is no
-## IngressClass or Ingress that needs Traefik.
-resource "terraform_data" "k3s_disable_bundled_traefik" {
-  provisioner "local-exec" {
-    command = <<-EOT
-      set -e
-      node="k3d-maklab-cluster-server-0"
-      if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$node" >/dev/null 2>&1; then
-        echo "$node not reachable via docker — Skipping traefik addon removal (expected on CI runners)"
-        exit 0
-      fi
-      docker exec "$node" rm -f /var/lib/rancher/k3s/server/manifests/traefik.yaml
-      docker exec "$node" touch /var/lib/rancher/k3s/server/manifests/traefik.yaml.skip
-      echo "k3s bundled traefik addon disabled on $node"
-    EOT
-  }
-}
-
-## Auto-scale CoreDNS based on load
 resource "kubectl_manifest" "coredns_hpa" {
   yaml_body = <<YAML
 apiVersion: autoscaling/v2
@@ -233,7 +204,6 @@ YAML
   depends_on = [kubectl_manifest.coredns_config]
 }
 
-## requests/limits, and pod anti-affinity for node-failure resilience
 resource "kubectl_manifest" "coredns_deployment" {
   yaml_body = <<YAML
 apiVersion: apps/v1
@@ -267,7 +237,6 @@ YAML
   depends_on = [kubectl_manifest.coredns_config]
 }
 
-# Ensure at least 1 CoreDNS pod stays available during node maintenance
 resource "kubectl_manifest" "coredns_pdb" {
   yaml_body = <<YAML
 apiVersion: policy/v1
